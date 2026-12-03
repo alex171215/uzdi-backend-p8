@@ -13,14 +13,14 @@ import { Rol } from '../enums/rol.enum';
 import type { UsuarioToken } from '../decorators/usuario-actual.decorator';
 import { RbacService } from '../../seguridad/rbac/rbac.service';
 import { ACCION_KEY } from '../../seguridad/rbac/requiere-accion.decorator';
+import { territoryContextStorage } from '../context/territory-context.storage';
 
 /** Equivalencia entre el enum `Rol` usado en los controladores y prfl.prflcdgo de la BD. */
 export const ROL_A_PERFIL: Record<Rol, string> = {
   [Rol.ADMINISTRADOR]: 'ADM',
-  [Rol.SUPERADMINISTRADOR]: 'ADM',
+  [Rol.SUPERADMINISTRADOR]: 'SADM',
   [Rol.COORDINADOR]: 'CORD',
   [Rol.JURIDICO]: 'LEGAL',
-  [Rol.JUEZ]: 'JUEZ',
   [Rol.TRABAJADOR_SOCIAL]: 'TSOC',
   [Rol.PSICOLOGO]: 'PSIC',
   [Rol.EDUCADOR]: 'EDUC',
@@ -36,8 +36,6 @@ const OPERACION_POR_METODO: Record<string, string> = {
   DELETE: 'eliminar',
 };
 
-/** Perfil con acceso transversal (superusuario). */
-const PERFIL_ADMIN = 'ADM';
 interface PeticionAutenticada {
   method: string;
   user?: Partial<UsuarioToken>;
@@ -51,13 +49,12 @@ interface PeticionAutenticada {
  *  1. Rutas @Public() pasan.
  *  2. La sesión del token (sesion_id) debe seguir abierta en seguridad.sesn y el
  *     usuario activo → si no, 401. Así el logout invalida el token al instante.
- *  3. El perfil ADM tiene acceso total.
- *  4. Se obtiene la acción del endpoint: @RequiereAccion('x.y') o, si no hay,
+ *  3. Se obtiene la acción del endpoint: @RequiereAccion('x.y') o, si no hay,
  *     `<controlador>.<operación>` (ej. GET /adolescente → adolescente.consultar).
- *  5. Si la acción está registrada en seguridad.accn → se exige que el perfil del
+ *  4. Si la acción está registrada en seguridad.accn → se exige que el perfil del
  *     token la tenga en seguridad.prms (consulta en tiempo real, caché 60 s).
- *  6. Si no está registrada → se usa @Roles(...) del controlador como respaldo.
- *  7. Sin acción registrada ni @Roles → basta con estar autenticado.
+ *  5. Si no está registrada → se usa @Roles(...) del controlador como respaldo.
+ *  6. Sin acción registrada ni @Roles → basta con estar autenticado.
  */
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -110,22 +107,27 @@ export class RolesGuard implements CanActivate {
 
     // 2. Sesión vigente
     const sesionId = Number(user.sesion_id);
+    const scope = sesionId
+      ? await this.rbac.contextoSesion(
+          sesionId,
+          Number(user.sub),
+          Number(user.prfl_id),
+        )
+      : null;
     if (
-      !sesionId ||
-      !(await this.rbac.sesionVigente(sesionId, Number(user.sub)))
+      !scope ||
+      scope.profileCode !== String(user.rol_codigo ?? '').toUpperCase()
     ) {
       throw new UnauthorizedException(
         'La sesión fue cerrada o el usuario está inactivo. Inicie sesión nuevamente.',
       );
     }
+    const contextStore = territoryContextStorage.getStore();
+    if (!contextStore)
+      throw new UnauthorizedException('Contexto de petición no disponible');
+    contextStore.scope = scope;
 
-    const codigoPerfil = String(user.rol_codigo ?? '').toUpperCase();
-
-    // 3. Superusuario
-    if (codigoPerfil === PERFIL_ADMIN) {
-      request.rbacEvaluado = true;
-      return true;
-    }
+    const codigoPerfil = scope.profileCode;
 
     // 4–5. Matriz RBAC en BD
     const accion = this.accionDelEndpoint(context, request.method);

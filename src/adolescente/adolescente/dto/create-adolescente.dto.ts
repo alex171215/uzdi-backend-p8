@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsString,
   IsNotEmpty,
@@ -14,6 +14,16 @@ import {
 } from 'class-validator';
 
 export class CreateAdolescenteDto {
+  @ApiPropertyOptional({
+    description:
+      'Solo ADM puede elegir la UZDI; para usuarios locales la asigna el servidor',
+    example: 1,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  uzdi_id?: number;
+
   @ApiProperty({
     description: 'Cédula de 10 dígitos o número de pasaporte',
     example: '1723456789',
@@ -107,7 +117,8 @@ export class CreateAdolescenteDto {
   fecha_ingr: string;
 
   @ApiProperty({
-    description: 'Indica si es hijo/a de una Persona Privada de la Libertad (PPL)',
+    description:
+      'Indica si es hijo/a de una Persona Privada de la Libertad (PPL)',
     example: false,
     required: false,
     default: false,
@@ -138,18 +149,25 @@ export class CreateAdolescenteDto {
   @Min(1)
   etcv_id: number;
 
-  @ApiProperty({ description: 'ID de la etnia o autoidentificación cultural', example: 1 })
+  @ApiProperty({
+    description: 'ID de la etnia o autoidentificación cultural',
+    example: 1,
+  })
   @IsInt()
   @Min(1)
   etna_id: number;
 
-  @ApiProperty({ description: 'ID del cantón de residencia del adolescente', example: 1 })
+  @ApiProperty({
+    description: 'ID del cantón de residencia del adolescente',
+    example: 1,
+  })
   @IsInt()
   @Min(1)
   cntn_id: number;
 
   @ApiProperty({
-    description: 'ID del Grupo Delictivo Organizado (GDO) al que se vincula (si aplica)',
+    description:
+      'ID del Grupo Delictivo Organizado (GDO) al que se vincula (si aplica)',
     example: 1,
     required: false,
   })

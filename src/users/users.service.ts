@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, ILike, In } from 'typeorm';
@@ -13,6 +14,8 @@ import { TipoPersona } from './entities/tipo-persona.entity';
 import { PersonaPerfil } from '../seguridad/persona/entities/persona-perfil.entity';
 import { Perfil } from '../seguridad/perfil/entities/perfil.entity';
 import * as bcrypt from 'bcrypt';
+import { Uzdi } from '../estructura-institucional/uzdi/entities/uzdi.entity';
+import { territoryScope } from '../common/context/territory-context.storage';
 
 @Injectable()
 export class UsersService {
@@ -25,7 +28,48 @@ export class UsersService {
     private readonly prpfRepo: Repository<PersonaPerfil>,
     @InjectRepository(Perfil)
     private readonly perfilRepo: Repository<Perfil>,
+    @InjectRepository(Uzdi)
+    private readonly uzdiRepo: Repository<Uzdi>,
   ) {}
+
+  private async validarSede(
+    id: number | null | undefined,
+    requiere: boolean,
+  ): Promise<void> {
+    if (!id) {
+      if (requiere)
+        throw new BadRequestException('Debe asignar una UZDI activa');
+      return;
+    }
+    if (!(await this.uzdiRepo.exists({ where: { id, estado: true } })))
+      throw new BadRequestException('La UZDI no existe o está inactiva');
+  }
+
+  private esNacional(): boolean {
+    return ['ADM', 'SADM'].includes(territoryScope().profileCode);
+  }
+
+  private verificarUsuario(user: User): void {
+    if (!this.esNacional() && user.uzdi_id !== territoryScope().uzdiId)
+      throw new ForbiddenException('Usuario fuera de su UZDI');
+  }
+
+  private async verificarPrivilegioTecnico(user: User): Promise<void> {
+    if (territoryScope().profileCode === 'SADM') return;
+    const perfiles = await this.perfilesAsignados(user.id);
+    if (perfiles.some((p) => ['SADM', 'ADM'].includes(p.codigo)))
+      throw new ForbiddenException(
+        'Solo TICs puede modificar cuentas administrativas',
+      );
+  }
+
+  private async cerrarSesiones(id: number): Promise<void> {
+    await this.userRepository.manager.query(
+      `UPDATE seguridad.sesn SET sesnfcfn = NOW(), estado = 'F'
+       WHERE prsn_id = $1 AND sesnfcfn IS NULL`,
+      [id],
+    );
+  }
 
   /** RF-12: todos los perfiles a asignar deben existir y estar activos. */
   private async validarPerfiles(perfilesIds: number[]): Promise<Perfil[]> {
@@ -76,6 +120,7 @@ export class UsersService {
   async listarPerfiles(prsnId: number) {
     const user = await this.userRepository.findOne({ where: { id: prsnId } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
+    this.verificarUsuario(user);
     const perfiles = await this.perfilesAsignados(prsnId);
     return {
       message: `Perfiles asignados a ${user.login}`,
@@ -88,10 +133,13 @@ export class UsersService {
   }
 
   async asignarPerfiles(prsnId: number, perfilesIds: number[]) {
+    if (territoryScope().profileCode !== 'SADM')
+      throw new ForbiddenException('Solo TICs puede asignar perfiles');
     const user = await this.userRepository.findOne({ where: { id: prsnId } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
     await this.validarPerfiles(perfilesIds);
     await this.sincronizarPerfiles(prsnId, perfilesIds);
+    await this.cerrarSesiones(prsnId);
     return this.listarPerfiles(prsnId);
   }
 
@@ -117,10 +165,18 @@ export class UsersService {
   }
 
   async create(createUserDto: CreateUserDto) {
+    const scope = territoryScope();
+    if (scope.profileCode !== 'SADM' && createUserDto.perfiles_ids?.length)
+      throw new ForbiddenException(
+        'La asignación de perfiles corresponde a TICs',
+      );
+    await this.validarSede(createUserDto.uzdi_id, scope.profileCode !== 'SADM');
     const tipoPersona = await this.validarPerfilInstitucional(
       createUserDto.tppr_id,
     );
-    const perfiles = await this.validarPerfiles(createUserDto.perfiles_ids);
+    const perfiles = await this.validarPerfiles(
+      createUserDto.perfiles_ids ?? [],
+    );
 
     const existingUser = await this.userRepository.findOne({
       where: [{ login: createUserDto.login }, { correo: createUserDto.correo }],
@@ -142,10 +198,11 @@ export class UsersService {
 
     const savedUser = await this.userRepository.save(newUser);
     delete savedUser.password;
-    await this.sincronizarPerfiles(
-      savedUser.id,
-      perfiles.map((p) => p.id),
-    );
+    if (perfiles.length)
+      await this.sincronizarPerfiles(
+        savedUser.id,
+        perfiles.map((p) => p.id),
+      );
 
     return {
       message: 'Usuario registrado correctamente',
@@ -163,7 +220,12 @@ export class UsersService {
   /** Solo usuarios activos (estado = 'V'). */
   async findAll() {
     const users = await this.userRepository.find({
-      where: { estado: true },
+      where: {
+        estado: true,
+        ...(this.esNacional()
+          ? {}
+          : { uzdi_id: territoryScope().uzdiId ?? -1 }),
+      },
       order: { apellidos: 'ASC' },
     });
     return {
@@ -176,10 +238,34 @@ export class UsersService {
     const q = `%${query ?? ''}%`;
     const users = await this.userRepository.find({
       where: [
-        { estado: true, nombres: ILike(q) },
-        { estado: true, apellidos: ILike(q) },
-        { estado: true, login: ILike(q) },
-        { estado: true, correo: ILike(q) },
+        {
+          estado: true,
+          nombres: ILike(q),
+          ...(this.esNacional()
+            ? {}
+            : { uzdi_id: territoryScope().uzdiId ?? -1 }),
+        },
+        {
+          estado: true,
+          apellidos: ILike(q),
+          ...(this.esNacional()
+            ? {}
+            : { uzdi_id: territoryScope().uzdiId ?? -1 }),
+        },
+        {
+          estado: true,
+          login: ILike(q),
+          ...(this.esNacional()
+            ? {}
+            : { uzdi_id: territoryScope().uzdiId ?? -1 }),
+        },
+        {
+          estado: true,
+          correo: ILike(q),
+          ...(this.esNacional()
+            ? {}
+            : { uzdi_id: territoryScope().uzdiId ?? -1 }),
+        },
       ],
     });
 
@@ -192,6 +278,7 @@ export class UsersService {
   async findOne(id: number) {
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
+    this.verificarUsuario(user);
     return {
       message: `Usuario con ID ${id}`,
       data: user,
@@ -224,6 +311,17 @@ export class UsersService {
   async update(id: number, updateUserDto: UpdateUserDto) {
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
+    this.verificarUsuario(user);
+    await this.verificarPrivilegioTecnico(user);
+    if (
+      updateUserDto.perfiles_ids !== undefined &&
+      territoryScope().profileCode !== 'SADM'
+    )
+      throw new ForbiddenException(
+        'La asignación de perfiles corresponde a TICs',
+      );
+    if (updateUserDto.uzdi_id !== undefined)
+      await this.validarSede(updateUserDto.uzdi_id, true);
 
     if (updateUserDto.tppr_id !== undefined) {
       user.tipoPersona = await this.validarPerfilInstitucional(
@@ -246,6 +344,11 @@ export class UsersService {
     }
 
     await this.userRepository.save(user);
+    if (
+      updateUserDto.uzdi_id !== undefined ||
+      updateUserDto.perfiles_ids !== undefined
+    )
+      await this.cerrarSesiones(id);
     const updatedUser = await this.userRepository.findOne({ where: { id } });
 
     return {
@@ -261,8 +364,11 @@ export class UsersService {
     }
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
+    this.verificarUsuario(user);
+    await this.verificarPrivilegioTecnico(user);
 
     await this.userRepository.update(id, { estado: false });
+    await this.cerrarSesiones(id);
 
     return {
       message: `Usuario con ID ${id} desactivado exitosamente`,

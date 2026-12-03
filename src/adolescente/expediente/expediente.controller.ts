@@ -11,7 +11,12 @@ import {
   ParseIntPipe,
   Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { ExpedienteService } from './expediente.service';
 import { CreateExpedienteDto } from './dto/create-expediente.dto';
 import { UpdateExpedienteDto } from './dto/update-expediente.dto';
@@ -28,7 +33,6 @@ const LECTURA = [
   Rol.PSICOLOGO,
   Rol.EDUCADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
   Rol.COORDINADOR,
 ];
 
@@ -37,7 +41,6 @@ const ESCRITURA_JUDICIAL = [
   Rol.ADMINISTRADOR,
   Rol.SUPERADMINISTRADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
 ];
 
 // Controlador REST para la administracion de expedientes judiciales
@@ -60,7 +63,9 @@ export class ExpedienteController {
   // Endpoint para listar causas con filtros de busqueda opcionales
   @Get()
   @Roles(...LECTURA)
-  @ApiOperation({ summary: 'Listar expedientes judiciales con filtros opcionales' })
+  @ApiOperation({
+    summary: 'Listar expedientes judiciales con filtros opcionales',
+  })
   @ApiResponse({ status: 200, description: 'Listado de expedientes' })
   findAll(@Query() query: QueryExpedienteDto) {
     return this.expedienteService.findAll(query);
@@ -69,7 +74,9 @@ export class ExpedienteController {
   // Endpoint para obtener la causa completa con sus medidas ordenadas por CONA
   @Get(':id')
   @Roles(...LECTURA)
-  @ApiOperation({ summary: 'Obtener detalle de un expediente con sus medidas socioeducativas' })
+  @ApiOperation({
+    summary: 'Obtener detalle de un expediente con sus medidas socioeducativas',
+  })
   @ApiResponse({ status: 200, description: 'Detalle del expediente' })
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.expedienteService.findOne(id);
@@ -78,8 +85,13 @@ export class ExpedienteController {
   // Endpoint PUT para reemplazo o actualizacion procesal completa del expediente
   @Put(':id')
   @Roles(...ESCRITURA_JUDICIAL)
-  @ApiOperation({ summary: 'Actualizar completamente los datos de un expediente (PUT)' })
-  @ApiResponse({ status: 200, description: 'Expediente actualizado exitosamente' })
+  @ApiOperation({
+    summary: 'Actualizar completamente los datos de un expediente (PUT)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Expediente actualizado exitosamente',
+  })
   updatePut(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateExpedienteDto: UpdateExpedienteDto,
@@ -91,7 +103,10 @@ export class ExpedienteController {
   @Patch(':id')
   @Roles(...ESCRITURA_JUDICIAL)
   @ApiOperation({ summary: 'Actualizar parcialmente un expediente (PATCH)' })
-  @ApiResponse({ status: 200, description: 'Expediente actualizado exitosamente' })
+  @ApiResponse({
+    status: 200,
+    description: 'Expediente actualizado exitosamente',
+  })
   updatePatch(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateExpedienteDto: UpdateExpedienteDto,

@@ -3,6 +3,7 @@ import { Request, Response, NextFunction } from 'express';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { auditContextStorage } from '../context/audit-context.storage';
+import { territoryContextStorage } from '../context/territory-context.storage';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -38,7 +39,10 @@ export class AuditContextMiddleware implements NestMiddleware {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
       try {
-        const payload = this.jwtService.verify(token) as { sub?: number; id?: number };
+        const payload = this.jwtService.verify(token) as {
+          sub?: number;
+          id?: number;
+        };
         if (payload) {
           const rawId = payload.sub ?? payload.id;
           if (rawId && Number.isInteger(Number(rawId)) && Number(rawId) > 0) {
@@ -53,7 +57,11 @@ export class AuditContextMiddleware implements NestMiddleware {
     // Fallback: si req.user ya fue establecido previamente (ej. pruebas unitarias)
     if (!userId && req.user) {
       const fallbackId = req.user.sub ?? req.user.id;
-      if (fallbackId && Number.isInteger(Number(fallbackId)) && Number(fallbackId) > 0) {
+      if (
+        fallbackId &&
+        Number.isInteger(Number(fallbackId)) &&
+        Number(fallbackId) > 0
+      ) {
         userId = Number(fallbackId);
       }
     }
@@ -74,10 +82,9 @@ export class AuditContextMiddleware implements NestMiddleware {
 
     // 4. Envolver la ejecución en AsyncLocalStorage para que AuditSubscriber capture
     // exactamente la conexión transaccional de TypeORM en cada INSERT/UPDATE/DELETE
-    if (userId) {
-      auditContextStorage.run(userId, () => next());
-    } else {
-      next();
-    }
+    territoryContextStorage.run({}, () => {
+      if (userId) auditContextStorage.run(userId, () => next());
+      else next();
+    });
   }
 }

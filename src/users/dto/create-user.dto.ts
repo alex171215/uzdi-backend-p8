@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
-  ArrayNotEmpty,
   IsArray,
   IsString,
   IsNotEmpty,
@@ -85,18 +84,15 @@ export class CreateUserDto {
    * RF-12 → RF-01: perfiles de seguridad.prfl con los que el usuario podrá
    * iniciar sesión (ej. [3] = LEGAL). Deben existir y estar activos.
    */
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: [4],
     type: [Number],
     description:
       'Perfiles (seguridad.prfl): 1 ADM, 2 CORD, 3 LEGAL, 4 TSOC, 5 PSIC, 6 EDUC, 7 CONS',
   })
   @IsArray({ message: 'perfiles_ids debe ser una lista de prfl_id' })
-  @ArrayNotEmpty({
-    message:
-      'Debe asignar al menos un perfil institucional (perfiles_ids) antes de registrar al usuario',
-  })
+  @IsOptional()
   @ArrayMaxSize(20)
   @IsInt({ each: true, message: 'Cada prfl_id debe ser un entero' })
-  perfiles_ids: number[];
+  perfiles_ids?: number[];
 }

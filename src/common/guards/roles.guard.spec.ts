@@ -11,6 +11,7 @@ import { ROLES_KEY } from '../decorators/roles.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { ACCION_KEY } from '../../seguridad/rbac/requiere-accion.decorator';
 import { Rol } from '../enums/rol.enum';
+import { territoryContextStorage } from '../context/territory-context.storage';
 
 class AdolescenteController {}
 Reflect.defineMetadata(PATH_METADATA, 'adolescente', AdolescenteController);
@@ -40,14 +41,23 @@ describe('RolesGuard (RBAC dinámico contra seguridad.prms)', () => {
   let rbac: jest.Mocked<
     Pick<
       RbacService,
-      'sesionVigente' | 'accionRegistrada' | 'perfilTieneAccion'
+      'contextoSesion' | 'accionRegistrada' | 'perfilTieneAccion'
     >
   >;
   let guard: RolesGuard;
+  const evaluar = (ctx: ExecutionContext) =>
+    territoryContextStorage.run({}, () => guard.canActivate(ctx));
 
   beforeEach(() => {
     rbac = {
-      sesionVigente: jest.fn().mockResolvedValue(true),
+      contextoSesion: jest
+        .fn()
+        .mockResolvedValue({
+          userId: 5,
+          profileId: 4,
+          profileCode: 'TSOC',
+          uzdiId: 1,
+        }),
       accionRegistrada: jest.fn().mockResolvedValue(true),
       perfilTieneAccion: jest.fn().mockResolvedValue(true),
     };
@@ -56,20 +66,20 @@ describe('RolesGuard (RBAC dinámico contra seguridad.prms)', () => {
 
   it('deja pasar rutas @Public sin consultar la BD', async () => {
     await expect(
-      guard.canActivate(contexto('POST', undefined, { [IS_PUBLIC_KEY]: true })),
+      evaluar(contexto('POST', undefined, { [IS_PUBLIC_KEY]: true })),
     ).resolves.toBe(true);
-    expect(rbac.sesionVigente).not.toHaveBeenCalled();
+    expect(rbac.contextoSesion).not.toHaveBeenCalled();
   });
 
   it('rechaza con 401 si la sesión del token fue cerrada (logout)', async () => {
-    rbac.sesionVigente.mockResolvedValue(false);
-    await expect(
-      guard.canActivate(contexto('GET', tsoc)),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    rbac.contextoSesion.mockResolvedValue(null);
+    await expect(evaluar(contexto('GET', tsoc))).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('deduce la acción de la ruta: GET /adolescente → adolescente.consultar', async () => {
-    await guard.canActivate(contexto('GET', tsoc));
+    await evaluar(contexto('GET', tsoc));
     expect(rbac.perfilTieneAccion).toHaveBeenCalledWith(
       4,
       'adolescente.consultar',
@@ -78,9 +88,9 @@ describe('RolesGuard (RBAC dinámico contra seguridad.prms)', () => {
 
   it('DELETE sin permiso en seguridad.prms → 403', async () => {
     rbac.perfilTieneAccion.mockResolvedValue(false);
-    await expect(
-      guard.canActivate(contexto('DELETE', tsoc)),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(evaluar(contexto('DELETE', tsoc))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     expect(rbac.perfilTieneAccion).toHaveBeenCalledWith(
       4,
       'adolescente.eliminar',
@@ -88,31 +98,31 @@ describe('RolesGuard (RBAC dinámico contra seguridad.prms)', () => {
   });
 
   it('respeta @RequiereAccion explícita', async () => {
-    await guard.canActivate(
-      contexto('GET', tsoc, { [ACCION_KEY]: 'reportes.exportar' }),
-    );
+    await evaluar(contexto('GET', tsoc, { [ACCION_KEY]: 'reportes.exportar' }));
     expect(rbac.perfilTieneAccion).toHaveBeenCalledWith(4, 'reportes.exportar');
   });
 
-  it('ADM tiene acceso transversal', async () => {
+  it('ADM necesita permiso explícito para la acción', async () => {
     rbac.perfilTieneAccion.mockResolvedValue(false);
+    rbac.contextoSesion.mockResolvedValue({
+      userId: 1,
+      profileId: 1,
+      profileCode: 'ADM',
+      uzdiId: null,
+    });
     const adm = { sub: 1, prfl_id: 1, rol_codigo: 'ADM', sesion_id: 1 };
-    await expect(guard.canActivate(contexto('DELETE', adm))).resolves.toBe(
-      true,
+    await expect(evaluar(contexto('DELETE', adm))).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
   });
 
   it('si la acción no está en seguridad.accn usa @Roles mapeado a códigos de perfil', async () => {
     rbac.accionRegistrada.mockResolvedValue(false);
     await expect(
-      guard.canActivate(
-        contexto('POST', tsoc, { [ROLES_KEY]: [Rol.TRABAJADOR_SOCIAL] }),
-      ),
+      evaluar(contexto('POST', tsoc, { [ROLES_KEY]: [Rol.TRABAJADOR_SOCIAL] })),
     ).resolves.toBe(true);
     await expect(
-      guard.canActivate(
-        contexto('POST', tsoc, { [ROLES_KEY]: [Rol.JURIDICO] }),
-      ),
+      evaluar(contexto('POST', tsoc, { [ROLES_KEY]: [Rol.JURIDICO] })),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

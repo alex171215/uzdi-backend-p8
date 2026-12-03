@@ -6,11 +6,12 @@ import { AuthController } from './auth.controller';
 import { UsersModule } from '../users/users.module';
 import { Sesion } from '../seguridad/sesion/entities/sesion.entity';
 import { PersonaPerfil } from '../seguridad/persona/entities/persona-perfil.entity';
+import { Uzdi } from '../estructura-institucional/uzdi/entities/uzdi.entity';
 
 @Module({
   imports: [
     UsersModule,
-    TypeOrmModule.forFeature([Sesion, PersonaPerfil]),
+    TypeOrmModule.forFeature([Sesion, PersonaPerfil, Uzdi]),
     // registerAsync: el secreto se lee cuando ConfigModule ya cargó el .env.
     // Con register() se leía al importar el archivo, antes del .env, y el token
     // se firmaba con la clave por defecto pero se verificaba con la del .env (401).

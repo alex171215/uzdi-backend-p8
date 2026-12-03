@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { LogoutDto } from './dto/logout.dto';
+import { ActiveProfileDto } from './dto/active-profile.dto';
 import { Public } from '../common/decorators/public.decorator';
 import {
   UsuarioActual,
@@ -42,6 +43,17 @@ export class AuthController {
   })
   me(@UsuarioActual() usuario: UsuarioToken) {
     return this.authService.me(usuario);
+  }
+
+  @Post('active-profile')
+  @HttpCode(200)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Cambiar perfil activo sin cerrar la cuenta' })
+  activeProfile(
+    @UsuarioActual() usuario: UsuarioToken,
+    @Body() dto: ActiveProfileDto,
+  ) {
+    return this.authService.activeProfile(usuario, dto.prfl_id);
   }
 
   @Post('logout')

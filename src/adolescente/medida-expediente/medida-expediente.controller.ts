@@ -11,7 +11,12 @@ import {
   ParseIntPipe,
   Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { MedidaExpedienteService } from './medida-expediente.service';
 import { CreateMedidaExpedienteDto } from './dto/create-medida-expediente.dto';
 import { UpdateMedidaExpedienteDto } from './dto/update-medida-expediente.dto';
@@ -28,7 +33,6 @@ const LECTURA = [
   Rol.PSICOLOGO,
   Rol.EDUCADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
   Rol.COORDINADOR,
 ];
 
@@ -37,7 +41,6 @@ const ESCRITURA_JUDICIAL = [
   Rol.ADMINISTRADOR,
   Rol.SUPERADMINISTRADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
 ];
 
 // Controlador REST para la administracion de medidas asignadas a expedientes
@@ -53,7 +56,9 @@ export class MedidaExpedienteController {
   // Endpoint para vincular una medida socioeducativa con orden secuencial a la causa
   @Post()
   @Roles(...ESCRITURA_JUDICIAL)
-  @ApiOperation({ summary: 'Asignar una medida socioeducativa a un expediente' })
+  @ApiOperation({
+    summary: 'Asignar una medida socioeducativa a un expediente',
+  })
   @ApiResponse({ status: 201, description: 'Medida asignada exitosamente' })
   create(@Body() dto: CreateMedidaExpedienteDto) {
     return this.medidaExpedienteService.create(dto);
@@ -80,7 +85,9 @@ export class MedidaExpedienteController {
   // Endpoint PUT para actualizacion completa de la medida socioeducativa
   @Put(':id')
   @Roles(...ESCRITURA_JUDICIAL)
-  @ApiOperation({ summary: 'Actualizar completamente la medida socioeducativa (PUT)' })
+  @ApiOperation({
+    summary: 'Actualizar completamente la medida socioeducativa (PUT)',
+  })
   @ApiResponse({ status: 200, description: 'Medida actualizada exitosamente' })
   updatePut(
     @Param('id', ParseIntPipe) id: number,
@@ -92,7 +99,9 @@ export class MedidaExpedienteController {
   // Endpoint PATCH para actualizacion parcial de fechas o estado de cumplimiento
   @Patch(':id')
   @Roles(...ESCRITURA_JUDICIAL)
-  @ApiOperation({ summary: 'Actualizar seguimiento o estado de una medida asignada' })
+  @ApiOperation({
+    summary: 'Actualizar seguimiento o estado de una medida asignada',
+  })
   @ApiResponse({ status: 200, description: 'Medida asignada actualizada' })
   updatePatch(
     @Param('id', ParseIntPipe) id: number,

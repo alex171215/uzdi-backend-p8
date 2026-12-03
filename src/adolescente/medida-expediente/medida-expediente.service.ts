@@ -11,6 +11,10 @@ import { QueryMedidaExpedienteDto } from './dto/query-medida-expediente.dto';
 import { MedidaExpediente } from './entities/medida-expediente.entity';
 import { Expediente } from '../expediente/entities/expediente.entity';
 import { MedidaSocioeducativa } from '../medida-socioeducativa/entities/medida-socioeducativa.entity';
+import {
+  assertTerritory,
+  scopedUzdiForRead,
+} from '../../common/context/territory-context.storage';
 
 @Injectable()
 export class MedidaExpedienteService {
@@ -33,6 +37,8 @@ export class MedidaExpedienteService {
       );
     if (!expediente.estado)
       throw new BadRequestException(`El expediente ${expeId} está inactivo.`);
+    assertTerritory(expediente.uzdi_id);
+    return expediente;
   }
 
   private async validarMedida(mdsoId: number) {
@@ -68,6 +74,8 @@ export class MedidaExpedienteService {
   // Listamos las medidas activas filtrando solo parametros con valores validos
   findAll(query: QueryMedidaExpedienteDto = {}) {
     const where: any = { estado: true };
+    if (scopedUzdiForRead())
+      where.expediente = { uzdi_id: scopedUzdiForRead() };
     if (query.expe_id && Number(query.expe_id) > 0) {
       where.expe_id = Number(query.expe_id);
     }
@@ -84,6 +92,11 @@ export class MedidaExpedienteService {
     const entity = await this.repository.findOne({ where: { id } });
     if (!entity)
       throw new NotFoundException(`Medida de expediente ${id} no encontrada.`);
+    const expediente = await this.expedienteRepo.findOne({
+      where: { id: entity.expe_id },
+    });
+    if (!expediente) throw new NotFoundException('Expediente no encontrado');
+    assertTerritory(expediente.uzdi_id, true);
     return entity;
   }
 
@@ -94,14 +107,17 @@ export class MedidaExpedienteService {
       dto.fecha_inicio ?? actual.fecha_inicio,
       dto.fecha_fin ?? actual.fecha_fin,
     );
-    await this.repository.update(id, dto);
+    await this.repository.update({ id, expe_id: actual.expe_id }, dto);
     return this.findOne(id);
   }
 
   async remove(id: number) {
-    await this.findOne(id);
+    const actual = await this.findOne(id);
     // borrado logico: solo se cambia el estado a false
-    await this.repository.update(id, { estado: false });
+    await this.repository.update(
+      { id, expe_id: actual.expe_id },
+      { estado: false },
+    );
     return { id, estado: false };
   }
 }

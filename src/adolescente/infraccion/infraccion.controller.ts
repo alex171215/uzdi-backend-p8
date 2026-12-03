@@ -11,7 +11,13 @@ import {
   ParseIntPipe,
   Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { InfraccionService } from './infraccion.service';
 import { CreateInfraccionDto } from './dto/create-infraccion.dto';
 import { UpdateInfraccionDto } from './dto/update-infraccion.dto';
@@ -28,7 +34,6 @@ const LECTURA = [
   Rol.PSICOLOGO,
   Rol.EDUCADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
   Rol.COORDINADOR,
 ];
 
@@ -37,7 +42,6 @@ const ESCRITURA_JUDICIAL = [
   Rol.ADMINISTRADOR,
   Rol.SUPERADMINISTRADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
 ];
 
 // Controlador REST para el catalogo de infracciones tipificadas
@@ -89,7 +93,10 @@ export class InfraccionController {
   @Put(':id')
   @Roles(...ESCRITURA_JUDICIAL)
   @ApiOperation({ summary: 'Actualizar completamente una infraccion (PUT)' })
-  @ApiResponse({ status: 200, description: 'Infraccion actualizada exitosamente' })
+  @ApiResponse({
+    status: 200,
+    description: 'Infraccion actualizada exitosamente',
+  })
   updatePut(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateInfraccionDto: UpdateInfraccionDto,
@@ -101,7 +108,10 @@ export class InfraccionController {
   @Patch(':id')
   @Roles(...ESCRITURA_JUDICIAL)
   @ApiOperation({ summary: 'Actualizar parcialmente una infraccion (PATCH)' })
-  @ApiResponse({ status: 200, description: 'Infraccion actualizada exitosamente' })
+  @ApiResponse({
+    status: 200,
+    description: 'Infraccion actualizada exitosamente',
+  })
   updatePatch(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateInfraccionDto: UpdateInfraccionDto,

@@ -9,6 +9,7 @@ import { Adolescente } from '../adolescente/adolescente/entities/adolescente.ent
 import { Expediente } from '../adolescente/expediente/entities/expediente.entity';
 import { Uzdi } from '../estructura-institucional/uzdi/entities/uzdi.entity';
 import { FiltroReporteDto } from './dto/filtro-reporte.dto';
+import { scopedUzdiForRead } from '../common/context/territory-context.storage';
 
 @Injectable()
 export class ReportesService {
@@ -32,6 +33,13 @@ export class ReportesService {
       .leftJoinAndSelect('adlc.gdo', 'gdo')
       .where('adlc.estado = :estado', { estado: true });
 
+    const sede = scopedUzdiForRead();
+    if (sede) qb.andWhere('adlc.uzdi_id = :sede', { sede });
+    if (filtros.uzdi_id)
+      qb.andWhere('adlc.uzdi_id = :filtroUzdi', {
+        filtroUzdi: filtros.uzdi_id,
+      });
+
     if (filtros.cntn_id) {
       qb.andWhere('adlc.cntn_id = :cntn_id', { cntn_id: filtros.cntn_id });
     }
@@ -45,7 +53,10 @@ export class ReportesService {
     return {
       total: adolescentes.length,
       fecha_generacion: new Date().toISOString(),
-      filtros_aplicados: filtros,
+      filtros_aplicados: {
+        ...filtros,
+        uzdi_id: sede ?? filtros.uzdi_id ?? null,
+      },
       registros: adolescentes.map((a) => ({
         id: a.id,
         cedula: a.cedula,
@@ -76,6 +87,9 @@ export class ReportesService {
       .leftJoinAndSelect('med_exp.medida', 'mdso')
       .where('expe.estado = :estado', { estado: true });
 
+    const sede = scopedUzdiForRead();
+    if (sede) qb.andWhere('expe.uzdi_id = :sede', { sede });
+
     if (filtros.uzdi_id) {
       qb.andWhere('expe.uzdi_id = :uzdi_id', { uzdi_id: filtros.uzdi_id });
     }
@@ -91,7 +105,10 @@ export class ReportesService {
     return {
       total: expedientes.length,
       fecha_generacion: new Date().toISOString(),
-      filtros_aplicados: filtros,
+      filtros_aplicados: {
+        ...filtros,
+        uzdi_id: sede ?? filtros.uzdi_id ?? null,
+      },
       registros: expedientes.map((e) => ({
         id: e.id,
         numero_causa: e.numero_causa ?? 'Sin número asignado',
@@ -145,7 +162,7 @@ export class ReportesService {
 
     sheet.mergeCells('A2:H2');
     const subtitleCell = sheet.getCell('A2');
-    subtitleCell.value = `REPORTE CONSOLIDADO DE CAUSAS Y MEDIDAS SOCIOEDUCATIVAS — FECHA: ${new Date().toLocaleDateString()}`;
+    subtitleCell.value = `CAUSAS Y MEDIDAS — UZDI: ${dataReporte.filtros_aplicados.uzdi_id ?? 'NACIONAL'} — FECHA: ${new Date().toLocaleDateString()}`;
     subtitleCell.font = { name: 'Calibri', size: 11, italic: true };
     subtitleCell.alignment = { horizontal: 'center', vertical: 'middle' };
     sheet.getRow(2).height = 20;
@@ -274,11 +291,16 @@ export class ReportesService {
         .fontSize(8)
         .font('Helvetica-Bold')
         .text(`Fecha de Emisión: ${new Date().toLocaleString()}`, 36, 94)
-        .text(`Total de Expedientes Consolidados: ${data.total}`, 36, 106);
+        .text(`Total de Expedientes: ${data.total}`, 36, 106)
+        .text(
+          `Ámbito UZDI: ${data.filtros_aplicados.uzdi_id ?? 'NACIONAL'}`,
+          36,
+          118,
+        );
 
       // Configuración de tabla
       const startX = 36;
-      let startY = 122;
+      let startY = 134;
       const colWidths = [85, 75, 120, 70, 100, 100, 210];
       const colHeaders = [
         'Causa N°',

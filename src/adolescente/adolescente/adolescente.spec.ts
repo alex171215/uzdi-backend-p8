@@ -8,6 +8,13 @@ import { Adolescente } from './entities/adolescente.entity';
 import { BooleanVF } from '../../common/transformers/boolean-vf.transformer';
 import { parsePositiveInt } from '../../common/pipes/positive-int.pipe';
 import { SearchAdolescenteDto } from './dto/search-adolescente.dto';
+import { territoryContextStorage } from '../../common/context/territory-context.storage';
+
+const enSede = <T>(fn: () => T): T =>
+  territoryContextStorage.run(
+    { scope: { userId: 1, profileId: 1, profileCode: 'TSOC', uzdiId: 1 } },
+    fn,
+  );
 
 const validBody = {
   cedula: '0123456789',
@@ -87,13 +94,16 @@ describe('Adolescente', () => {
       .mockResolvedValueOnce({ affected: 0 });
     const service = new AdolescenteService({
       update,
+      findOne: jest.fn().mockResolvedValue({ id: 7, estado: true, uzdi_id: 1 }),
     } as unknown as Repository<Adolescente>);
-    await service.remove(7);
+    await enSede(() => service.remove(7));
     expect(update).toHaveBeenCalledWith(
-      { id: 7, estado: true },
+      { id: 7, estado: true, uzdi_id: 1 },
       { estado: false },
     );
-    await expect(service.remove(7)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(enSede(() => service.remove(7))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it('exige un término de búsqueda válido y acotado', async () => {
@@ -118,12 +128,12 @@ describe('Adolescente', () => {
     const service = new AdolescenteService({
       createQueryBuilder: jest.fn().mockReturnValue(qb),
     } as unknown as Repository<Adolescente>);
-    await service.search('Pérez');
+    await enSede(() => service.search('Pérez'));
 
     expect(qb.where).toHaveBeenCalledWith('a.estado = :activo', {
       activo: 'V',
     });
-    const [condicion, params] = qb.andWhere.mock.calls[0] as [
+    const [condicion, params] = qb.andWhere.mock.calls[1] as [
       string,
       { q: string },
     ];

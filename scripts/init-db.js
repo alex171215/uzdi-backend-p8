@@ -19,6 +19,7 @@ const raiz = path.join(__dirname, '..');
 const DDL = path.join(raiz, 'Back Ecologia (1).sql');
 const SEGURIDAD = path.join(raiz, 'db', '02_seguridad_rbac.sql');
 const CATALOGOS = path.join(raiz, 'db', '03_datos_iniciales_catalogos.sql');
+const TERRITORIO = path.join(raiz, 'db', '06_territorio_perfiles.sql');
 
 function opcionesSsl(url) {
   if (process.env.DB_SSL === 'false') return false;
@@ -52,6 +53,7 @@ async function main() {
       await ejecutar(client, DDL);
       await ejecutar(client, SEGURIDAD);
       await ejecutar(client, CATALOGOS);
+      await ejecutar(client, TERRITORIO);
     } else {
       console.log('[init-db] El esquema ya existe; se actualiza la seguridad.');
       await ejecutar(client, SEGURIDAD);
@@ -64,6 +66,7 @@ async function main() {
         console.log('[init-db] Catálogos vacíos: cargando datos iniciales...');
         await ejecutar(client, CATALOGOS);
       }
+      await ejecutar(client, TERRITORIO);
     }
     const r = await client.query(
       "SELECT (SELECT count(*) FROM seguridad.prsn WHERE prsnlogn = 'admin') AS admin, (SELECT count(*) FROM seguridad.prms) AS permisos, (SELECT count(*) FROM estructura_institucional.uzdi) AS sedes",

@@ -1,6 +1,10 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { CreateExpedienteDto } from './expediente/dto/create-expediente.dto';
 import { ExpedienteService } from './expediente/expediente.service';
@@ -20,10 +24,16 @@ import { InfraccionController } from './infraccion/infraccion.controller';
 import { MedidaSocioeducativaController } from './medida-socioeducativa/medida-socioeducativa.controller';
 import { ROLES_KEY } from '../common/decorators/roles.decorator';
 import { Rol } from '../common/enums/rol.enum';
+import { territoryContextStorage } from '../common/context/territory-context.storage';
+
+const enSede = <T>(fn: () => T): T =>
+  territoryContextStorage.run(
+    { scope: { userId: 1, profileId: 1, profileCode: 'LEGAL', uzdiId: 1 } },
+    fn,
+  );
 
 // Suite de pruebas del Dominio Judicial y Medidas CONA (Parte 2)
 describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
-
   // --------------------------------------------------------------------------
   // TAREA 2.1: CRUD Y VALIDACIONES DE EXPEDIENTES
   // --------------------------------------------------------------------------
@@ -74,7 +84,9 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
     // Si la infraccion no existe o esta dada de baja logica, no se permite crear el expediente
     it('falla si la infracción tipificada no existe o está inactiva', async () => {
       const mockAdlcRepo = {
-        findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ id: 1, estado: true, uzdi_id: 1 }),
       } as unknown as Repository<Adolescente>;
       const mockUzdiRepo = {
         findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
@@ -91,14 +103,16 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
 
       await expect(
-        service.create({ adlc_id: 1, uzdi_id: 1, infc_id: 1 }),
+        enSede(() => service.create({ adlc_id: 1, uzdi_id: 1, infc_id: 1 })),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     // Verificamos que no se permita repetir el numero de causa en expedientes activos
     it('rechaza duplicar el número de causa en expedientes activos', async () => {
       const mockAdlcRepo = {
-        findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ id: 1, estado: true, uzdi_id: 1 }),
       } as unknown as Repository<Adolescente>;
       const mockUzdiRepo = {
         findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
@@ -107,7 +121,13 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
         findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
       } as unknown as Repository<Infraccion>;
       const mockExpRepo = {
-        findOne: jest.fn().mockResolvedValue({ id: 5, numero_causa: 'EXP-2026-0001', estado: true }),
+        findOne: jest
+          .fn()
+          .mockResolvedValue({
+            id: 5,
+            numero_causa: 'EXP-2026-0001',
+            estado: true,
+          }),
       } as unknown as Repository<Expediente>;
 
       const service = new ExpedienteService(
@@ -118,19 +138,23 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
 
       await expect(
-        service.create({
-          adlc_id: 1,
-          uzdi_id: 1,
-          infc_id: 1,
-          numero_causa: 'EXP-2026-0001',
-        }),
+        enSede(() =>
+          service.create({
+            adlc_id: 1,
+            uzdi_id: 1,
+            infc_id: 1,
+            numero_causa: 'EXP-2026-0001',
+          }),
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
     });
 
     // Comprobamos que el borrado de expediente sea puramente logico (estado = false)
     it('realiza el borrado lógico del expediente actualizando estado a falso', async () => {
       const mockExpRepo = {
-        findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ id: 1, estado: true, uzdi_id: 1 }),
         update: jest.fn().mockResolvedValue({ affected: 1 }),
       } as unknown as Repository<Expediente>;
 
@@ -141,9 +165,12 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
         {} as Repository<Uzdi>,
       );
 
-      const resultado = await service.remove(1);
+      const resultado = await enSede(() => service.remove(1));
       expect(resultado).toEqual({ id: 1, estado: false });
-      expect(mockExpRepo.update).toHaveBeenCalledWith(1, { estado: false });
+      expect(mockExpRepo.update).toHaveBeenCalledWith(
+        { id: 1, uzdi_id: 1 },
+        { estado: false },
+      );
     });
 
     // Validamos que findAll limpie filtros vacios y no envie NaN/undefined a la base (soluciona error 500)
@@ -159,9 +186,15 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
         {} as Repository<Uzdi>,
       );
 
-      await service.findAll({ adlc_id: undefined, infc_id: undefined, uzdi_id: undefined } as any);
+      await enSede(() =>
+        service.findAll({
+          adlc_id: undefined,
+          infc_id: undefined,
+          uzdi_id: undefined,
+        } as any),
+      );
       expect(mockExpRepo.find).toHaveBeenCalledWith({
-        where: { estado: true },
+        where: { estado: true, uzdi_id: 1 },
         order: { id: 'DESC' },
       });
     });
@@ -195,7 +228,9 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
     // Validamos que la fecha fin no pueda ser menor a la fecha de inicio
     it('rechaza fecha_fin anterior a fecha_inicio en la medida', async () => {
       const mockExpRepo = {
-        findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ id: 1, estado: true, uzdi_id: 1 }),
       } as unknown as Repository<Expediente>;
       const mockMdsoRepo = {
         findOne: jest.fn().mockResolvedValue({ id: 1, estado: true }),
@@ -208,13 +243,15 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
 
       await expect(
-        service.create({
-          expe_id: 1,
-          mdso_id: 1,
-          orden: 1,
-          fecha_inicio: '2026-06-01',
-          fecha_fin: '2026-05-01',
-        }),
+        enSede(() =>
+          service.create({
+            expe_id: 1,
+            mdso_id: 1,
+            orden: 1,
+            fecha_inicio: '2026-06-01',
+            fecha_fin: '2026-05-01',
+          }),
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
@@ -233,12 +270,12 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
         {} as Repository<MedidaSocioeducativa>,
       );
 
-      const medidas = await service.findAll({ expe_id: 1 });
+      const medidas = await enSede(() => service.findAll({ expe_id: 1 }));
       expect(medidas).toHaveLength(2);
       expect(medidas[0].orden).toBe(1);
       expect(medidas[1].orden).toBe(2);
       expect(mockRepo.find).toHaveBeenCalledWith({
-        where: { estado: true, expe_id: 1 },
+        where: { estado: true, expe_id: 1, expediente: { uzdi_id: 1 } },
         order: { expe_id: 'ASC', orden: 'ASC', fecha_inicio: 'ASC' },
       });
     });
@@ -285,7 +322,7 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
       expect(createRoles).toBeDefined();
       expect(createRoles).toContain(Rol.JURIDICO);
-      expect(createRoles).toContain(Rol.JUEZ);
+      expect(createRoles).not.toContain('Juez');
       expect(createRoles).toContain(Rol.ADMINISTRADOR);
       expect(createRoles).not.toContain(Rol.TRABAJADOR_SOCIAL);
       expect(createRoles).not.toContain(Rol.USUARIO);
@@ -299,7 +336,7 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
       expect(createRoles).toBeDefined();
       expect(createRoles).toContain(Rol.JURIDICO);
-      expect(createRoles).toContain(Rol.JUEZ);
+      expect(createRoles).not.toContain('Juez');
       expect(createRoles).toContain(Rol.ADMINISTRADOR);
       expect(createRoles).not.toContain(Rol.EDUCADOR);
     });
@@ -312,7 +349,7 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
       expect(createRoles).toBeDefined();
       expect(createRoles).toContain(Rol.JURIDICO);
-      expect(createRoles).toContain(Rol.JUEZ);
+      expect(createRoles).not.toContain('Juez');
       expect(createRoles).toContain(Rol.ADMINISTRADOR);
     });
 
@@ -324,9 +361,8 @@ describe('Dominio Judicial y Medidas CONA (Parte 2)', () => {
       );
       expect(createRoles).toBeDefined();
       expect(createRoles).toContain(Rol.JURIDICO);
-      expect(createRoles).toContain(Rol.JUEZ);
+      expect(createRoles).not.toContain('Juez');
       expect(createRoles).toContain(Rol.ADMINISTRADOR);
     });
   });
 });
-

@@ -4,6 +4,7 @@ import { CantonService } from './canton/canton.service';
 import { Canton } from './canton/entities/canton.entity';
 import { Provincia } from './provincia/entities/provincia.entity';
 import { UzdiService } from './uzdi/uzdi.service';
+import { territoryContextStorage } from '../common/context/territory-context.storage';
 import { Uzdi } from './uzdi/entities/uzdi.entity';
 
 describe('Filtros geográficos', () => {
@@ -25,7 +26,17 @@ describe('Filtros geográficos', () => {
       { find } as unknown as Repository<Uzdi>,
       {} as Repository<Canton>,
     );
-    await service.findAll(4);
+    await territoryContextStorage.run(
+      {
+        scope: {
+          userId: 1,
+          profileId: 1,
+          profileCode: 'ADM',
+          uzdiId: null,
+        },
+      },
+      () => service.findAll(4),
+    );
     expect(find).toHaveBeenCalledWith({
       where: {
         estado: true,

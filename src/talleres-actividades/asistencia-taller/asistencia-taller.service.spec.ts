@@ -6,15 +6,22 @@ import { AsistenciaTaller } from './entities/asistencia-taller.entity';
 import { Taller } from '../taller/entities/taller.entity';
 import { Adolescente } from '../../adolescente/adolescente/entities/adolescente.entity';
 import { AdolescenteRepresentante } from '../../contexto-familiar/adolescente-representante/entities/adolescente-representante.entity';
+import { territoryContextStorage } from '../../common/context/territory-context.storage';
+
+const enSede = <T>(fn: () => T): T =>
+  territoryContextStorage.run(
+    { scope: { userId: 1, profileId: 1, profileCode: 'EDUC', uzdiId: 1 } },
+    fn,
+  );
 
 describe('AsistenciaTallerService', () => {
   let service: AsistenciaTallerService;
 
   const mockAsistenciaRepo = {
     create: jest.fn().mockImplementation((dto) => dto),
-    save: jest.fn().mockImplementation((entity) =>
-      Promise.resolve({ id: 1, ...entity }),
-    ),
+    save: jest
+      .fn()
+      .mockImplementation((entity) => Promise.resolve({ id: 1, ...entity })),
     find: jest.fn().mockResolvedValue([]),
     findOne: jest.fn(),
     update: jest.fn(),
@@ -65,8 +72,16 @@ describe('AsistenciaTallerService', () => {
 
   describe('validación de restricción de asistente', () => {
     it('debe registrar asistencia exitosa para un adolescente', async () => {
-      mockTallerRepo.findOne.mockResolvedValue({ id: 1, estado: true });
-      mockAdolescenteRepo.findOne.mockResolvedValue({ id: 10, estado: true });
+      mockTallerRepo.findOne.mockResolvedValue({
+        id: 1,
+        estado: true,
+        uzdi_id: 1,
+      });
+      mockAdolescenteRepo.findOne.mockResolvedValue({
+        id: 10,
+        estado: true,
+        uzdi_id: 1,
+      });
 
       const dto = {
         tall_id: 1,
@@ -75,7 +90,7 @@ describe('AsistenciaTallerService', () => {
         asistio: true,
       };
 
-      const result = await service.create(dto);
+      const result = await enSede(() => service.create(dto));
       expect(result).toHaveProperty('id', 1);
       expect(result.tipo_asistente).toBe('adolescente');
       expect(result.adlc_id).toBe(10);
@@ -94,8 +109,21 @@ describe('AsistenciaTallerService', () => {
     });
 
     it('debe registrar asistencia exitosa para un representante', async () => {
-      mockTallerRepo.findOne.mockResolvedValue({ id: 1, estado: true });
-      mockAdreRepo.findOne.mockResolvedValue({ id: 5, estado: true });
+      mockTallerRepo.findOne.mockResolvedValue({
+        id: 1,
+        estado: true,
+        uzdi_id: 1,
+      });
+      mockAdreRepo.findOne.mockResolvedValue({
+        id: 5,
+        estado: true,
+        adlc_id: 10,
+      });
+      mockAdolescenteRepo.findOne.mockResolvedValue({
+        id: 10,
+        estado: true,
+        uzdi_id: 1,
+      });
 
       const dto = {
         tall_id: 1,
@@ -104,7 +132,7 @@ describe('AsistenciaTallerService', () => {
         asistio: true,
       };
 
-      const result = await service.create(dto);
+      const result = await enSede(() => service.create(dto));
       expect(result).toHaveProperty('id', 1);
       expect(result.tipo_asistente).toBe('representante');
       expect(result.adre_id).toBe(5);
@@ -137,10 +165,16 @@ describe('AsistenciaTallerService', () => {
   describe('borrado lógico', () => {
     it('debe marcar estado = false al eliminar', async () => {
       mockAsistenciaRepo.update.mockResolvedValue({ affected: 1 });
+      mockAsistenciaRepo.findOne.mockResolvedValue({
+        id: 1,
+        estado: true,
+        tall_id: 1,
+        taller: { uzdi_id: 1 },
+      });
 
-      const result = await service.remove(1);
+      const result = await enSede(() => service.remove(1));
       expect(mockAsistenciaRepo.update).toHaveBeenCalledWith(
-        { id: 1, estado: true },
+        { id: 1, estado: true, tall_id: 1 },
         { estado: false },
       );
       expect(result).toHaveProperty('message');
@@ -148,9 +182,9 @@ describe('AsistenciaTallerService', () => {
 
     it('debe lanzar NotFoundException si no existe el registro al eliminar', async () => {
       mockAsistenciaRepo.update.mockResolvedValue({ affected: 0 });
+      mockAsistenciaRepo.findOne.mockResolvedValue(null);
 
       await expect(service.remove(99)).rejects.toThrow(NotFoundException);
     });
   });
 });
-

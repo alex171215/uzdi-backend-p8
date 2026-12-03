@@ -9,6 +9,7 @@ export interface UsuarioToken {
   rol: string;
   rol_codigo: string;
   sesion_id: number;
+  uzdi_id?: number | null;
 }
 
 /** Inyecta en el controlador el usuario autenticado (payload del JWT). */

@@ -17,6 +17,7 @@ import { PersonaPerfil } from '../seguridad/persona/entities/persona-perfil.enti
 import * as bcrypt from 'bcrypt';
 import type { UsuarioToken } from '../common/decorators/usuario-actual.decorator';
 import { RbacService } from '../seguridad/rbac/rbac.service';
+import { Uzdi } from '../estructura-institucional/uzdi/entities/uzdi.entity';
 
 @Injectable()
 export class AuthService {
@@ -26,9 +27,37 @@ export class AuthService {
     private readonly sesionRepo: Repository<Sesion>,
     @InjectRepository(PersonaPerfil)
     private readonly prpfRepo: Repository<PersonaPerfil>,
+    @InjectRepository(Uzdi)
+    private readonly uzdiRepo: Repository<Uzdi>,
     private readonly jwtService: JwtService,
     private readonly rbac: RbacService,
   ) {}
+
+  private async sede(id: number | null | undefined) {
+    if (!id) return null;
+    const u = await this.uzdiRepo.findOne({ where: { id, estado: true } });
+    return u ? { id: u.id, nombre: u.nombre, zona: u.zona } : null;
+  }
+
+  private abrirSesion(prsnId: number, perfilId: number, asignacionId: number) {
+    return this.sesionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Sesion);
+      await repo.update(
+        { prsn_id: prsnId, fechaFin: IsNull() },
+        { fechaFin: new Date(), estado: false },
+      );
+      return repo.save(
+        repo.create({
+          prsn_id: prsnId,
+          prfl_id: perfilId,
+          prpf_id: asignacionId,
+          fechaInicio: new Date(),
+          fechaFin: null,
+          estado: true,
+        }),
+      );
+    });
+  }
 
   /**
    * El perfil de la sesión debe estar asignado al usuario en seguridad.prpf.
@@ -82,24 +111,15 @@ export class AuthService {
       loginDto.prfl_id,
     );
     const perfil = asignacion.perfil;
+    if (
+      !['ADM', 'SADM'].includes(perfil.codigo) &&
+      !(await this.sede(user.uzdi_id))
+    )
+      throw new ForbiddenException(
+        'El usuario no tiene una UZDI activa asignada',
+      );
 
-    // Una sola sesión abierta por usuario: se cierran las que quedaron colgadas.
-    await this.sesionRepo.update(
-      { prsn_id: user.id, fechaFin: IsNull() },
-      { fechaFin: new Date(), estado: false },
-    );
-
-    // Tarea 3.3: registro de la sesión activa (sesnfcin).
-    const sesion = await this.sesionRepo.save(
-      this.sesionRepo.create({
-        prsn_id: user.id,
-        prfl_id: perfil.id,
-        prpf_id: asignacion.id,
-        fechaInicio: new Date(),
-        fechaFin: null,
-        estado: true,
-      }),
-    );
+    const sesion = await this.abrirSesion(user.id, perfil.id, asignacion.id);
 
     // Firma de JWT real criptográfico con datos de sesión
     const payload = {
@@ -110,6 +130,7 @@ export class AuthService {
       rol: perfil.nombre,
       rol_codigo: perfil.codigo,
       sesion_id: sesion.id,
+      uzdi_id: user.uzdi_id,
     };
     const token = await this.jwtService.signAsync(payload);
 
@@ -163,6 +184,14 @@ export class AuthService {
     const sesion = await this.sesionRepo.findOne({
       where: { id: usuario.sesion_id },
     });
+    const asignaciones = await this.prpfRepo.find({
+      where: { prsn_id: usuario.sub, estado: true },
+    });
+    const activo = asignaciones.find(
+      (a) => a.prfl_id === usuario.prfl_id && a.perfil?.estado,
+    );
+    if (!activo) throw new UnauthorizedException('Perfil de sesión inactivo');
+    const sede = await this.sede(user.uzdi_id);
     return {
       message: 'Usuario autenticado',
       data: {
@@ -170,10 +199,59 @@ export class AuthService {
         perfil: {
           id: usuario.prfl_id,
           codigo: usuario.rol_codigo,
-          nombre: usuario.rol,
+          nombre: activo.perfil.nombre,
         },
+        perfilesDisponibles: asignaciones
+          .filter((a) => a.perfil?.estado)
+          .map((a) => ({
+            id: a.perfil.id,
+            codigo: a.perfil.codigo,
+            nombre: a.perfil.nombre,
+          })),
+        sede,
+        alcance:
+          usuario.rol_codigo === 'ADM'
+            ? 'nacional'
+            : usuario.rol_codigo === 'SADM'
+              ? 'tecnico'
+              : 'uzdi',
         sesion: sesion ? { id: sesion.id, inicio: sesion.fechaInicio } : null,
         acciones: await this.rbac.accionesDePerfil(usuario.prfl_id),
+      },
+    };
+  }
+
+  async activeProfile(usuario: UsuarioToken, perfilId: number) {
+    const user = await this.usersService.findById(usuario.sub);
+    if (!user || !user.estado)
+      throw new UnauthorizedException('Usuario inactivo');
+    const { asignacion } = await this.resolverPerfil(user.id, perfilId);
+    const perfil = asignacion.perfil;
+    if (
+      !['ADM', 'SADM'].includes(perfil.codigo) &&
+      !(await this.sede(user.uzdi_id))
+    )
+      throw new ForbiddenException(
+        'El usuario no tiene una UZDI activa asignada',
+      );
+    const sesion = await this.abrirSesion(user.id, perfil.id, asignacion.id);
+    const token = await this.jwtService.signAsync({
+      sub: user.id,
+      username: user.login,
+      email: user.correo,
+      prfl_id: perfil.id,
+      rol: perfil.nombre,
+      rol_codigo: perfil.codigo,
+      sesion_id: sesion.id,
+      uzdi_id: user.uzdi_id,
+    });
+    return {
+      message: 'Perfil activo actualizado',
+      data: {
+        token,
+        perfil: { id: perfil.id, codigo: perfil.codigo, nombre: perfil.nombre },
+        sede: await this.sede(user.uzdi_id),
+        acciones: await this.rbac.accionesDePerfil(perfil.id),
       },
     };
   }

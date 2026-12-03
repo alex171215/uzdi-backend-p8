@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import type { TerritoryScope } from '../../common/context/territory-context.storage';
 
 /** Tiempo de vida de la matriz de permisos en memoria. */
 const TTL_MS = 60_000;
@@ -91,16 +92,51 @@ export class RbacService {
    * La sesión del token sigue abierta en seguridad.sesn y el usuario sigue activo.
    * Así el logout y la desactivación de un usuario invalidan el token al instante.
    */
-  async sesionVigente(sesionId: number, usuarioId: number): Promise<boolean> {
-    const filas: unknown[] = await this.dataSource.query(
-      `SELECT 1
+  async contextoSesion(
+    sesionId: number,
+    usuarioId: number,
+    perfilId: number,
+  ): Promise<TerritoryScope | null> {
+    const filas: Array<{
+      user_id: number;
+      profile_id: number;
+      code: string;
+      uzdi_id: number | null;
+    }> = await this.dataSource.query(
+      `SELECT u.prsn_id AS user_id, f.prfl_id AS profile_id,
+              f.prflcdgo AS code, u.uzdi_id
          FROM seguridad.sesn s
          JOIN seguridad.prsn u ON u.prsn_id = s.prsn_id
-        WHERE s.sesn_id = $1 AND s.prsn_id = $2
+         JOIN seguridad.prpf p ON p.prpf_id = s.prpf_id
+         JOIN seguridad.prfl f ON f.prfl_id = s.prfl_id
+        WHERE s.sesn_id = $1 AND s.prsn_id = $2 AND s.prfl_id = $3
+          AND p.prsn_id = u.prsn_id AND p.prfl_id = f.prfl_id
           AND s.sesnfcfn IS NULL AND s.estado = 'V' AND u.estado = 'V'
+          AND p.estado = 'V' AND f.estado = 'V'
+          AND (f.prflcdgo IN ('ADM','SADM') OR EXISTS (
+            SELECT 1 FROM estructura_institucional.uzdi z
+            WHERE z.uzdi_id = u.uzdi_id AND z.estado = 'V'
+          ))
         LIMIT 1`,
-      [sesionId, usuarioId],
+      [sesionId, usuarioId, perfilId],
     );
-    return filas.length > 0;
+    const row = filas[0];
+    return row
+      ? {
+          userId: Number(row.user_id),
+          profileId: Number(row.profile_id),
+          profileCode: row.code,
+          uzdiId: row.uzdi_id === null ? null : Number(row.uzdi_id),
+        }
+      : null;
+  }
+
+  async sesionVigente(
+    sesionId: number,
+    usuarioId: number,
+    perfilId?: number,
+  ): Promise<boolean> {
+    if (perfilId === undefined) return false;
+    return (await this.contextoSesion(sesionId, usuarioId, perfilId)) !== null;
   }
 }

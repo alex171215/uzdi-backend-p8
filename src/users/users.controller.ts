@@ -22,6 +22,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { AsignarPerfilesDto } from './dto/asignar-perfiles.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Rol } from '../common/enums/rol.enum';
+import { RequiereAccion } from '../seguridad/rbac/requiere-accion.decorator';
 import {
   UsuarioActual,
   type UsuarioToken,
@@ -79,6 +80,7 @@ export class UsersController {
   }
 
   @Put(':id/perfiles')
+  @RequiereAccion('users.asignar-perfiles')
   @Roles(Rol.ADMINISTRADOR)
   @ApiOperation({ summary: 'Reemplazar los perfiles asignados al usuario' })
   asignarPerfiles(

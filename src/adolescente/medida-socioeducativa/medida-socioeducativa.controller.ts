@@ -11,7 +11,13 @@ import {
   ParseIntPipe,
   Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { MedidaSocioeducativaService } from './medida-socioeducativa.service';
 import { CreateMedidaSocioeducativaDto } from './dto/create-medida-socioeducativa.dto';
 import { UpdateMedidaSocioeducativaDto } from './dto/update-medida-socioeducativa.dto';
@@ -28,7 +34,6 @@ const LECTURA = [
   Rol.PSICOLOGO,
   Rol.EDUCADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
   Rol.COORDINADOR,
 ];
 
@@ -37,7 +42,6 @@ const ESCRITURA_JUDICIAL = [
   Rol.ADMINISTRADOR,
   Rol.SUPERADMINISTRADOR,
   Rol.JURIDICO,
-  Rol.JUEZ,
 ];
 
 // Controlador REST para el catalogo de tipos de medidas socioeducativas segun CONA
@@ -93,7 +97,10 @@ export class MedidaSocioeducativaController {
   @Put(':id')
   @Roles(...ESCRITURA_JUDICIAL)
   @ApiOperation({ summary: 'Actualizar completamente el tipo de medida (PUT)' })
-  @ApiResponse({ status: 200, description: 'Tipo de medida actualizado exitosamente' })
+  @ApiResponse({
+    status: 200,
+    description: 'Tipo de medida actualizado exitosamente',
+  })
   updatePut(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateMedidaSocioeducativaDto: UpdateMedidaSocioeducativaDto,
@@ -107,8 +114,13 @@ export class MedidaSocioeducativaController {
   // Endpoint PATCH para actualizacion parcial de la medida socioeducativa
   @Patch(':id')
   @Roles(...ESCRITURA_JUDICIAL)
-  @ApiOperation({ summary: 'Actualizar parcialmente el tipo de medida (PATCH)' })
-  @ApiResponse({ status: 200, description: 'Tipo de medida actualizado exitosamente' })
+  @ApiOperation({
+    summary: 'Actualizar parcialmente el tipo de medida (PATCH)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Tipo de medida actualizado exitosamente',
+  })
   updatePatch(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateMedidaSocioeducativaDto: UpdateMedidaSocioeducativaDto,

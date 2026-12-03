@@ -5,6 +5,10 @@ import { CreateUzdiDto } from './dto/create-uzdi.dto';
 import { UpdateUzdiDto } from './dto/update-uzdi.dto';
 import { Uzdi } from './entities/uzdi.entity';
 import { Canton } from '../canton/entities/canton.entity';
+import {
+  assertTerritory,
+  territoryScope,
+} from '../../common/context/territory-context.storage';
 
 @Injectable()
 export class UzdiService {
@@ -22,23 +26,30 @@ export class UzdiService {
   }
 
   findAll(cntnId?: number) {
+    const scope = territoryScope();
     return this.repository.find({
       where: {
         estado: true,
         canton: { estado: true, provincia: { estado: true } },
         ...(cntnId ? { cntn_id: cntnId } : {}),
+        ...(['ADM', 'SADM'].includes(scope.profileCode)
+          ? {}
+          : { id: scope.uzdiId ?? -1 }),
       },
     });
   }
 
-  findOne(id: number) {
-    return this.repository.findOne({
+  async findOne(id: number) {
+    const sede = await this.repository.findOne({
       where: {
         id,
         estado: true,
         canton: { estado: true, provincia: { estado: true } },
       },
     });
+    if (sede && !['ADM', 'SADM'].includes(territoryScope().profileCode))
+      assertTerritory(sede.id);
+    return sede;
   }
 
   async update(id: number, updateUzdiDto: UpdateUzdiDto) {

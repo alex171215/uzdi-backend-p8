@@ -21,6 +21,9 @@ export class Adolescente {
   @PrimaryGeneratedColumn({ name: 'adlc_id' })
   id: number;
 
+  @Column({ name: 'uzdi_id', type: 'int4', nullable: true })
+  uzdi_id: number | null;
+
   @Column({ name: 'cedula', type: 'varchar', length: 20, unique: true })
   cedula: string;
 

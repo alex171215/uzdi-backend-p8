@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,6 +12,10 @@ import { AsistenciaTaller } from './entities/asistencia-taller.entity';
 import { Taller } from '../taller/entities/taller.entity';
 import { Adolescente } from '../../adolescente/adolescente/entities/adolescente.entity';
 import { AdolescenteRepresentante } from '../../contexto-familiar/adolescente-representante/entities/adolescente-representante.entity';
+import {
+  assertTerritory,
+  scopedUzdiForRead,
+} from '../../common/context/territory-context.storage';
 
 @Injectable()
 export class AsistenciaTallerService {
@@ -75,16 +80,23 @@ export class AsistenciaTallerService {
       where: { id: createDto.tall_id, estado: true },
     });
     if (!taller) {
-      throw new NotFoundException('El taller especificado no existe o está inactivo');
+      throw new NotFoundException(
+        'El taller especificado no existe o está inactivo',
+      );
     }
+    assertTerritory(taller.uzdi_id);
 
     if (createDto.tipo_asistente === 'adolescente' && createDto.adlc_id) {
       const adolescente = await this.adolescenteRepository.findOne({
         where: { id: createDto.adlc_id, estado: true },
       });
       if (!adolescente) {
-        throw new NotFoundException('El adolescente especificado no existe o está inactivo');
+        throw new NotFoundException(
+          'El adolescente especificado no existe o está inactivo',
+        );
       }
+      if (adolescente.uzdi_id !== taller.uzdi_id)
+        throw new ForbiddenException('El adolescente pertenece a otra UZDI');
     }
 
     if (createDto.tipo_asistente === 'representante' && createDto.adre_id) {
@@ -96,6 +108,11 @@ export class AsistenciaTallerService {
           'El vínculo de adolescente_representante no existe o está inactivo',
         );
       }
+      const adolescente = await this.adolescenteRepository.findOne({
+        where: { id: adre.adlc_id, estado: true },
+      });
+      if (!adolescente || adolescente.uzdi_id !== taller.uzdi_id)
+        throw new ForbiddenException('El vínculo pertenece a otra UZDI');
     }
 
     const newEntity = this.repository.create({
@@ -107,11 +124,21 @@ export class AsistenciaTallerService {
 
   async findAll() {
     return this.repository.find({
-      where: { estado: true },
+      where: {
+        estado: true,
+        ...(scopedUzdiForRead()
+          ? { taller: { uzdi_id: scopedUzdiForRead() } }
+          : {}),
+      },
     });
   }
 
   async findByTaller(tall_id: number) {
+    const taller = await this.tallerRepository.findOne({
+      where: { id: tall_id, estado: true },
+    });
+    if (!taller) throw new NotFoundException('Taller no encontrado');
+    assertTerritory(taller.uzdi_id, true);
     return this.repository.find({
       where: { tall_id, estado: true },
     });
@@ -122,13 +149,28 @@ export class AsistenciaTallerService {
       where: { id, estado: true },
     });
     if (!item) {
-      throw new NotFoundException('Registro de asistencia a taller no encontrado');
+      throw new NotFoundException(
+        'Registro de asistencia a taller no encontrado',
+      );
     }
+    if (!item.taller) {
+      const taller = await this.tallerRepository.findOne({
+        where: { id: item.tall_id },
+      });
+      if (!taller) throw new NotFoundException('Taller no encontrado');
+      assertTerritory(taller.uzdi_id, true);
+    } else assertTerritory(item.taller.uzdi_id, true);
     return item;
   }
 
   async update(id: number, updateDto: UpdateAsistenciaTallerDto) {
     const item = await this.findOne(id);
+    const tallerId = updateDto.tall_id ?? item.tall_id;
+    const taller = await this.tallerRepository.findOne({
+      where: { id: tallerId, estado: true },
+    });
+    if (!taller) throw new NotFoundException('Taller no encontrado');
+    assertTerritory(taller.uzdi_id);
 
     const nuevoTipo = updateDto.tipo_asistente ?? item.tipo_asistente;
     const nuevoAdlc =
@@ -137,14 +179,37 @@ export class AsistenciaTallerService {
       updateDto.adre_id !== undefined ? updateDto.adre_id : item.adre_id;
 
     this.validarRestriccionAsistente(nuevoTipo, nuevoAdlc, nuevoAdre);
+    if (nuevoAdlc) {
+      const adolescente = await this.adolescenteRepository.findOne({
+        where: { id: nuevoAdlc, estado: true },
+      });
+      if (!adolescente || adolescente.uzdi_id !== taller.uzdi_id)
+        throw new ForbiddenException('El adolescente pertenece a otra UZDI');
+    }
+    if (nuevoAdre) {
+      const vinculo = await this.adreRepository.findOne({
+        where: { id: nuevoAdre, estado: true },
+      });
+      const adolescente =
+        vinculo &&
+        (await this.adolescenteRepository.findOne({
+          where: { id: vinculo.adlc_id, estado: true },
+        }));
+      if (!adolescente || adolescente.uzdi_id !== taller.uzdi_id)
+        throw new ForbiddenException('El vínculo pertenece a otra UZDI');
+    }
 
-    await this.repository.update({ id, estado: true }, updateDto);
+    await this.repository.update(
+      { id, estado: true, tall_id: item.tall_id },
+      updateDto,
+    );
     return this.findOne(id);
   }
 
   async remove(id: number) {
+    const item = await this.findOne(id);
     const result = await this.repository.update(
-      { id, estado: true },
+      { id, estado: true, tall_id: item.tall_id },
       { estado: false },
     );
     if (!result.affected) {
