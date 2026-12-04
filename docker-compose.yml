@@ -17,6 +17,8 @@ services:
       - './db/02_seguridad_rbac.sql:/docker-entrypoint-initdb.d/02_seguridad_rbac.sql:ro'
       # Catálogos iniciales y datos operativos (provincias, cantones, uzdis, infracciones, medidas, etc.)
       - './db/03_datos_iniciales_catalogos.sql:/docker-entrypoint-initdb.d/03_datos_iniciales_catalogos.sql:ro'
+      # Sedes por adolescente, perfiles (SADM, Líder UZDI…) y matriz de permisos vigente
+      - './db/06_territorio_perfiles.sql:/docker-entrypoint-initdb.d/06_territorio_perfiles.sql:ro'
     networks:
       - uzdi_network
 
